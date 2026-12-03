@@ -96,6 +96,7 @@ extraEnv: []
 resources:
   requests:
     cpu: 10m
-    memory: 32Mi
+    memory: 64Mi
   limits:
-    memory: 128Mi
+    # .NET runtime plus bounded conversation/context buffers; model inference is remote.
+    memory: 256Mi
