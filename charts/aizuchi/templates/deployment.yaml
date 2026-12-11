@@ -19,6 +19,17 @@ spec:
       containers:
         - name: aizuchi
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          # 書けるのは /data (PVC) と /tmp (emptyDir) だけ。USER は名前 (app) なので uid を書く
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1654
+            runAsGroup: 1654
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - containerPort: 8080
           env:
@@ -122,16 +133,24 @@ spec:
             initialDelaySeconds: 5
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if .Values.persistence.enabled }}
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.persistence.enabled }}
             - name: data
               mountPath: /data
+            {{- end }}
+      {{- if .Values.persistence.enabled }}
       # イメージは非 root(app)で動く。PVC の root は provisioner 次第で root 所有なので、
       # fsGroup で書けるようにする
       securityContext:
         fsGroup: 1654
+      {{- end }}
       volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.persistence.enabled }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-data
-          {{- end }}
+        {{- end }}
