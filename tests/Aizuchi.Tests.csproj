@@ -1,13 +1,9 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="MSTest.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <!-- TUnit。テストプロジェクト自体が実行ファイル(Microsoft.Testing.Platform)なので
-         Microsoft.NET.Test.Sdk も VSTest ランナーも要らない。dotnet run で走る -->
-    <OutputType>Exe</OutputType>
+    <!-- MSTest.Sdk は Microsoft.Testing.Platform で動く実行ファイル。dotnet run で走る -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.94.1" />
-  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../src/Aizuchi.Core/Aizuchi.Core.csproj" />
     <ProjectReference Include="../src/Aizuchi.Slack/Aizuchi.Slack.csproj" />

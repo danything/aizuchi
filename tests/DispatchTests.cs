@@ -2,6 +2,7 @@ using Aizuchi.Core;
 using Aizuchi.Slack;
 using System.Threading.Tasks;
 
+[TestClass]
 public class DispatchTests
 {
     private const string Bot = "UBOT";
@@ -14,84 +15,84 @@ public class DispatchTests
     /// <summary>既定はスレッド追従あり。切ったときの違いを見たいテストだけ false を渡す</summary>
     private static Decision Decide(SlackEvent ev, bool threadFollowUp = true) => Dispatch.Decide(ev, Bot, threadFollowUp);
 
-    [Test]
-    public async Task DMは常に返す() => await Assert.That(Decide(Ev(channelType: "im"))).IsEqualTo(Decision.Reply);
+    [TestMethod]
+    public void DMは常に返す() => Assert.AreEqual(Decision.Reply, Decide(Ev(channelType: "im")));
 
-    [Test]
-    public async Task DMはchannel_typeが無くてもチャンネルIDで分かる()
+    [TestMethod]
+    public void DMはchannel_typeが無くてもチャンネルIDで分かる()
     {
         // app_mention には channel_type が付かない。先に届いた側で判定が揺れないよう ID の頭文字も見る
-        await Assert.That(Dispatch.IsDm(Ev(type: "app_mention", text: "<@UBOT> hi", channelType: null, channel: "D1"))).IsTrue();
-        await Assert.That(Dispatch.IsDm(Ev(channelType: "im"))).IsTrue();
-        await Assert.That(Dispatch.IsDm(Ev())).IsFalse();
+        Assert.IsTrue(Dispatch.IsDm(Ev(type: "app_mention", text: "<@UBOT> hi", channelType: null, channel: "D1")));
+        Assert.IsTrue(Dispatch.IsDm(Ev(channelType: "im")));
+        Assert.IsFalse(Dispatch.IsDm(Ev()));
         // グループ DM とプライベートチャンネルは DM 扱いしない(スレッドで返す)
-        await Assert.That(Dispatch.IsDm(Ev(channelType: "mpim", channel: "G1"))).IsFalse();
+        Assert.IsFalse(Dispatch.IsDm(Ev(channelType: "mpim", channel: "G1")));
         // channel_type が無い DM でも、メンション無しで返す
-        await Assert.That(Decide(Ev(channelType: null, channel: "D1"))).IsEqualTo(Decision.Reply);
+        Assert.AreEqual(Decision.Reply, Decide(Ev(channelType: null, channel: "D1")));
     }
 
-    [Test]
-    public async Task メンションされたら返す()
+    [TestMethod]
+    public void メンションされたら返す()
     {
-        await Assert.That(Decide(Ev(type: "app_mention", text: "<@UBOT> hi", channelType: null))).IsEqualTo(Decision.Reply);
-        await Assert.That(Decide(Ev(text: "<@UBOT> hi"))).IsEqualTo(Decision.Reply);
+        Assert.AreEqual(Decision.Reply, Decide(Ev(type: "app_mention", text: "<@UBOT> hi", channelType: null)));
+        Assert.AreEqual(Decision.Reply, Decide(Ev(text: "<@UBOT> hi")));
     }
 
-    [Test]
-    public async Task メンション無しのチャンネル発言は無視()
-        => await Assert.That(Decide(Ev())).IsEqualTo(Decision.Ignore);
+    [TestMethod]
+    public void メンション無しのチャンネル発言は無視()
+        => Assert.AreEqual(Decision.Ignore, Decide(Ev()));
 
-    [Test]
-    public async Task スレッド内の返信は親を見て判定()
-        => await Assert.That(Decide(Ev(threadTs: "1.0"))).IsEqualTo(Decision.ReplyIfOwnThread);
+    [TestMethod]
+    public void スレッド内の返信は親を見て判定()
+        => Assert.AreEqual(Decision.ReplyIfOwnThread, Decide(Ev(threadTs: "1.0")));
 
-    [Test]
-    public async Task 親がボットを呼んだスレッドだけ続きに返す()
+    [TestMethod]
+    public void 親がボットを呼んだスレッドだけ続きに返す()
     {
         static SlackMessage M(string ts, string text) => new() { Ts = ts, Text = text };
         // @aizuchi で始まったスレッド。人同士の続きにも返す
         List<SlackMessage> own = [M("1.0", "<@UBOT> これ調べて"), M("1.5", "ありがとう")];
-        await Assert.That(Dispatch.StartedByMention(own, "1.0", Bot)).IsTrue();
+        Assert.IsTrue(Dispatch.StartedByMention(own, "1.0", Bot));
         // 人同士のスレッドに途中から呼ばれただけ。親にメンションが無いので追従しない
         List<SlackMessage> joined = [M("1.0", "FAX の件どうする?"), M("1.5", "<@UBOT> 調べて")];
-        await Assert.That(Dispatch.StartedByMention(joined, "1.0", Bot)).IsFalse();
+        Assert.IsFalse(Dispatch.StartedByMention(joined, "1.0", Bot));
         // 親が取れなくても落ちない
-        await Assert.That(Dispatch.StartedByMention([], "1.0", Bot)).IsFalse();
+        Assert.IsFalse(Dispatch.StartedByMention([], "1.0", Bot));
         // 並び順が崩れていても ts で親を引く
-        await Assert.That(Dispatch.StartedByMention([.. own.AsEnumerable().Reverse()], "1.0", Bot)).IsTrue();
+        Assert.IsTrue(Dispatch.StartedByMention([.. own.AsEnumerable().Reverse()], "1.0", Bot));
     }
 
-    [Test]
-    public async Task 追従を切るとスレッドの続きは無視()
+    [TestMethod]
+    public void 追従を切るとスレッドの続きは無視()
     {
-        await Assert.That(Decide(Ev(threadTs: "1.0"), threadFollowUp: false)).IsEqualTo(Decision.Ignore);
+        Assert.AreEqual(Decision.Ignore, Decide(Ev(threadTs: "1.0"), threadFollowUp: false));
         // 呼ばれれば追従が切れていても返す
-        await Assert.That(Decide(Ev(threadTs: "1.0", text: "<@UBOT> hi"), threadFollowUp: false)).IsEqualTo(Decision.Reply);
-        await Assert.That(Decide(Ev(threadTs: "1.0", channelType: "im"), threadFollowUp: false)).IsEqualTo(Decision.Reply);
+        Assert.AreEqual(Decision.Reply, Decide(Ev(threadTs: "1.0", text: "<@UBOT> hi"), threadFollowUp: false));
+        Assert.AreEqual(Decision.Reply, Decide(Ev(threadTs: "1.0", channelType: "im"), threadFollowUp: false));
     }
 
-    [Test]
-    public async Task スレッド親自身はスレッド返信扱いしない()
-        => await Assert.That(Decide(Ev(threadTs: "2.0"))).IsEqualTo(Decision.Ignore);
+    [TestMethod]
+    public void スレッド親自身はスレッド返信扱いしない()
+        => Assert.AreEqual(Decision.Ignore, Decide(Ev(threadTs: "2.0")));
 
-    [Test]
-    public async Task 自分と他ボットとサブタイプ付きは無視()
+    [TestMethod]
+    public void 自分と他ボットとサブタイプ付きは無視()
     {
-        await Assert.That(Decide(Ev(user: Bot, channelType: "im"))).IsEqualTo(Decision.Ignore);
-        await Assert.That(Decide(Ev(botId: "B1", channelType: "im"))).IsEqualTo(Decision.Ignore);
-        await Assert.That(Decide(Ev(subtype: "message_changed", channelType: "im"))).IsEqualTo(Decision.Ignore);
-        await Assert.That(Decide(Ev(text: "  ", channelType: "im"))).IsEqualTo(Decision.Ignore);
-        await Assert.That(Decide(Ev(type: "reaction_added", channelType: "im"))).IsEqualTo(Decision.Ignore);
+        Assert.AreEqual(Decision.Ignore, Decide(Ev(user: Bot, channelType: "im")));
+        Assert.AreEqual(Decision.Ignore, Decide(Ev(botId: "B1", channelType: "im")));
+        Assert.AreEqual(Decision.Ignore, Decide(Ev(subtype: "message_changed", channelType: "im")));
+        Assert.AreEqual(Decision.Ignore, Decide(Ev(text: "  ", channelType: "im")));
+        Assert.AreEqual(Decision.Ignore, Decide(Ev(type: "reaction_added", channelType: "im")));
     }
 
-    [Test]
+    [TestMethod]
     public async Task 重複キーは一度しか通らない()
     {
         var keys = new RecentKeys(2);
-        await Assert.That(keys.Add("a")).IsTrue();
-        await Assert.That(keys.Add("a")).IsFalse();
-        await Assert.That(keys.Add("b")).IsTrue();
-        await Assert.That(keys.Add("c")).IsTrue(); // a が追い出される
-        await Assert.That(keys.Add("a")).IsTrue();
+        Assert.IsTrue(keys.Add("a"));
+        Assert.IsFalse(keys.Add("a"));
+        Assert.IsTrue(keys.Add("b"));
+        Assert.IsTrue(keys.Add("c")); // a が追い出される
+        Assert.IsTrue(keys.Add("a"));
     }
 }
