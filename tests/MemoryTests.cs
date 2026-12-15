@@ -2,99 +2,102 @@ using System.Text.Json;
 using Aizuchi.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 
+[TestClass]
 public class MemoryTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     private static string TempDir() => Directory.CreateTempSubdirectory("aizuchi-mem-").FullName;
 
-    [Test]
+    [TestMethod]
     public async Task ファイルに書いて読み戻せる_無ければ空()
     {
         var store = new FileMemoryStore(TempDir());
-        await Assert.That(await store.ReadAsync("shared", CancellationToken.None)).IsEqualTo("");
-        await store.WriteAsync("shared", "- a\n", CancellationToken.None);
-        await store.WriteAsync("C0123/../x", "- ch\n", CancellationToken.None);
-        await Assert.That(await store.ReadAsync("shared", CancellationToken.None)).IsEqualTo("- a\n");
-        await Assert.That(await store.ReadAsync("C0123/../x", CancellationToken.None)).IsEqualTo("- ch\n");
-        await Assert.That(store.PathFor("C0123/../x")).EndsWith(Path.Combine("channels", "C0123____x.md"));
+        Assert.AreEqual("", await store.ReadAsync("shared", TestContext.CancellationToken));
+        await store.WriteAsync("shared", "- a\n", TestContext.CancellationToken);
+        await store.WriteAsync("C0123/../x", "- ch\n", TestContext.CancellationToken);
+        Assert.AreEqual("- a\n", await store.ReadAsync("shared", TestContext.CancellationToken));
+        Assert.AreEqual("- ch\n", await store.ReadAsync("C0123/../x", TestContext.CancellationToken));
+        Assert.EndsWith(Path.Combine("channels", "C0123____x.md"), store.PathFor("C0123/../x"));
     }
 
-    [Test]
+    [TestMethod]
     public async Task 追記は末尾に足し_上限を超えたら断る()
     {
         var store = new FileMemoryStore(TempDir());
         var tools = MemoryTools.For(store, "C1", 30);
         var append = tools.Single(t => t.Name == "memory_append");
 
-        var r1 = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","text":"- 社名は danything"}""").RootElement, CancellationToken.None);
-        await Assert.That(r1.IsError).IsFalse();
-        var r2 = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"channel","text":"- ch"}""").RootElement, CancellationToken.None);
-        await Assert.That(r2.IsError).IsFalse();
-        await Assert.That(await store.ReadAsync("shared", CancellationToken.None)).IsEqualTo("- 社名は danything\n");
-        await Assert.That(await store.ReadAsync("C1", CancellationToken.None)).IsEqualTo("- ch\n");
+        var r1 = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","text":"- 社名は danything"}""").RootElement, TestContext.CancellationToken);
+        Assert.IsFalse(r1.IsError);
+        var r2 = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"channel","text":"- ch"}""").RootElement, TestContext.CancellationToken);
+        Assert.IsFalse(r2.IsError);
+        Assert.AreEqual("- 社名は danything\n", await store.ReadAsync("shared", TestContext.CancellationToken));
+        Assert.AreEqual("- ch\n", await store.ReadAsync("C1", TestContext.CancellationToken));
 
-        var r3 = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","text":"- とても長い追記でいっぱいいっぱいになる文章"}""").RootElement, CancellationToken.None);
-        await Assert.That(r3.IsError).IsTrue();
-        await Assert.That(r3.Content).Contains("memory_replace");
-        await Assert.That(await store.ReadAsync("shared", CancellationToken.None)).IsEqualTo("- 社名は danything\n");
+        var r3 = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","text":"- とても長い追記でいっぱいいっぱいになる文章"}""").RootElement, TestContext.CancellationToken);
+        Assert.IsTrue(r3.IsError);
+        Assert.Contains("memory_replace", r3.Content);
+        Assert.AreEqual("- 社名は danything\n", await store.ReadAsync("shared", TestContext.CancellationToken));
 
-        var empty = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","text":""}""").RootElement, CancellationToken.None);
-        await Assert.That(empty.IsError).IsTrue();
+        var empty = await append.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","text":""}""").RootElement, TestContext.CancellationToken);
+        Assert.IsTrue(empty.IsError);
     }
 
-    [Test]
+    [TestMethod]
     public async Task 置き換えと全消去()
     {
         var store = new FileMemoryStore(TempDir());
         var replace = MemoryTools.For(store, "C1", 100).Single(t => t.Name == "memory_replace");
-        await replace.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","content":"- x\n- y"}""").RootElement, CancellationToken.None);
-        await Assert.That(await store.ReadAsync("shared", CancellationToken.None)).IsEqualTo("- x\n- y\n");
-        var r = await replace.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","content":""}""").RootElement, CancellationToken.None);
-        await Assert.That(r.Content).Contains("消去");
-        await Assert.That(await store.ReadAsync("shared", CancellationToken.None)).IsEqualTo("");
+        await replace.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","content":"- x\n- y"}""").RootElement, TestContext.CancellationToken);
+        Assert.AreEqual("- x\n- y\n", await store.ReadAsync("shared", TestContext.CancellationToken));
+        var r = await replace.InvokeAsync(JsonDocument.Parse("""{"scope":"shared","content":""}""").RootElement, TestContext.CancellationToken);
+        Assert.Contains("消去", r.Content);
+        Assert.AreEqual("", await store.ReadAsync("shared", TestContext.CancellationToken));
     }
 
-    [Test]
-    public async Task ツールのスキーマは正しいJSON()
+    [TestMethod]
+    public void ツールのスキーマは正しいJSON()
     {
         foreach (var t in MemoryTools.For(new FileMemoryStore(TempDir()), "C1", 100))
         {
             var schema = JsonDocument.Parse(t.InputSchemaJson).RootElement;
-            await Assert.That(schema.GetProperty("type").GetString()).IsEqualTo("object");
-            await Assert.That(schema.GetProperty("properties").GetProperty("scope").GetProperty("enum").GetArrayLength()).IsEqualTo(2);
+            Assert.AreEqual("object", schema.GetProperty("type").GetString());
+            Assert.AreEqual(2, schema.GetProperty("properties").GetProperty("scope").GetProperty("enum").GetArrayLength());
         }
     }
 
-    [Test]
-    public async Task system_promptの記憶セクション()
+    [TestMethod]
+    public void system_promptの記憶セクション()
     {
         var section = MemoryPrompt.Section(new MemorySnapshot("- 用語: denpa = 録画アプリ\n", ""), 8000);
-        await Assert.That(section).Contains("## shared\n- 用語: denpa = 録画アプリ");
-        await Assert.That(section).Contains("## channel\n(まだ何もありません)");
-        await Assert.That(section).Contains("8000 文字");
+        Assert.Contains("## shared\n- 用語: denpa = 録画アプリ", section);
+        Assert.Contains("## channel\n(まだ何もありません)", section);
+        Assert.Contains("8000 文字", section);
     }
 
-    [Test]
-    [Arguments("memory", false, null)]
-    [Arguments("記憶", false, null)]
-    [Arguments("memory channel", true, null)]
-    [Arguments("記憶 チャンネル", true, null)]
-    [Arguments("Memory ```\n- a\n- b\n```", false, "- a\n- b")]
-    [Arguments("memory channel\n```md\n- c\n```", true, "- c")]
-    [Arguments("memory ```\n```", false, "")]
-    public async Task 手動コマンドの解釈(string text, bool isChannel, string? replacement)
+    [TestMethod]
+    [DataRow("memory", false, null)]
+    [DataRow("記憶", false, null)]
+    [DataRow("memory channel", true, null)]
+    [DataRow("記憶 チャンネル", true, null)]
+    [DataRow("Memory ```\n- a\n- b\n```", false, "- a\n- b")]
+    [DataRow("memory channel\n```md\n- c\n```", true, "- c")]
+    [DataRow("memory ```\n```", false, "")]
+    public void 手動コマンドの解釈(string text, bool isChannel, string? replacement)
     {
-        await Assert.That(MemoryCommand.TryParse(text, out var cmd)).IsTrue();
-        await Assert.That(cmd.IsChannel).IsEqualTo(isChannel);
-        await Assert.That(cmd.Replacement).IsEqualTo(replacement);
+        Assert.IsTrue(MemoryCommand.TryParse(text, out var cmd));
+        Assert.AreEqual(isChannel, cmd.IsChannel);
+        Assert.AreEqual(replacement, cmd.Replacement);
     }
 
-    [Test]
-    [Arguments("memory とは何ですか")]
-    [Arguments("記憶力を上げるには")]
-    [Arguments("こんにちは")]
-    public async Task 手動コマンドでないもの(string text)
+    [TestMethod]
+    [DataRow("memory とは何ですか")]
+    [DataRow("記憶力を上げるには")]
+    [DataRow("こんにちは")]
+    public void 手動コマンドでないもの(string text)
     {
-        await Assert.That(MemoryCommand.TryParse(text, out _)).IsFalse();
+        Assert.IsFalse(MemoryCommand.TryParse(text, out _));
     }
 
     private sealed class SpyProvider : ILlmProvider
@@ -119,24 +122,24 @@ public class MemoryTests
         public Task FailAsync(string reason, CancellationToken ct) => Task.CompletedTask;
     }
 
-    [Test]
+    [TestMethod]
     public async Task Botは記憶をsystem_promptに差し込みツールを渡す()
     {
         var store = new FileMemoryStore(TempDir());
-        await store.WriteAsync("shared", "- 社名は danything\n", CancellationToken.None);
+        await store.WriteAsync("shared", "- 社名は danything\n", TestContext.CancellationToken);
         var provider = new SpyProvider();
         var bot = new Bot(provider, new BotOptions("base", 50, TimeSpan.Zero, "x", 8000, 0), store, [], NullLogger.Instance);
         var conv = new FakeConversation();
 
-        await bot.HandleAsync(new IncomingMessage("c", "C1", "教えて", conv), CancellationToken.None);
+        await bot.HandleAsync(new IncomingMessage("c", "C1", "教えて", conv), TestContext.CancellationToken);
 
-        await Assert.That(provider.Last!.SystemPrompt).StartsWith("base");
-        await Assert.That(provider.Last.SystemPrompt).Contains("- 社名は danything");
-        await Assert.That(provider.Last.Tools.Select(t => t.Name)).IsEquivalentTo(["memory_append", "memory_replace"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(conv.Final).IsEqualTo("ok");
+        Assert.StartsWith("base", provider.Last!.SystemPrompt);
+        Assert.Contains("- 社名は danything", provider.Last.SystemPrompt);
+        Assert.AreSequenceEqual(["memory_append", "memory_replace"], provider.Last.Tools.Select(t => t.Name));
+        Assert.AreEqual("ok", conv.Final);
     }
 
-    [Test]
+    [TestMethod]
     public async Task 手動コマンドはLLMを通さず表示と置き換えをする()
     {
         var store = new FileMemoryStore(TempDir());
@@ -144,14 +147,14 @@ public class MemoryTests
         var bot = new Bot(provider, new BotOptions("base", 50, TimeSpan.Zero, "x", 8000, 0), store, [], NullLogger.Instance);
 
         var show = new FakeConversation();
-        await bot.HandleAsync(new IncomingMessage("c", "C1", "memory", show), CancellationToken.None);
-        await Assert.That(provider.Last).IsNull();
-        await Assert.That(show.Final).Contains("まだ何もありません");
+        await bot.HandleAsync(new IncomingMessage("c", "C1", "memory", show), TestContext.CancellationToken);
+        Assert.IsNull(provider.Last);
+        Assert.Contains("まだ何もありません", show.Final!);
 
         var replace = new FakeConversation();
-        await bot.HandleAsync(new IncomingMessage("c", "C1", "memory channel ```\n- ここは開発チャンネル\n```", replace), CancellationToken.None);
-        await Assert.That(await store.ReadAsync("C1", CancellationToken.None)).IsEqualTo("- ここは開発チャンネル\n");
-        await Assert.That(replace.Final).Contains("- ここは開発チャンネル");
-        await Assert.That(provider.Last).IsNull();
+        await bot.HandleAsync(new IncomingMessage("c", "C1", "memory channel ```\n- ここは開発チャンネル\n```", replace), TestContext.CancellationToken);
+        Assert.AreEqual("- ここは開発チャンネル\n", await store.ReadAsync("C1", TestContext.CancellationToken));
+        Assert.Contains("- ここは開発チャンネル", replace.Final!);
+        Assert.IsNull(provider.Last);
     }
 }

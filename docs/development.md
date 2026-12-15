@@ -10,7 +10,7 @@ src/Aizuchi.GitHub/      GitHub の道具パック: App(JWT → installation tok
 src/Aizuchi.OpenProject/ OpenProject の道具パック: API キーで Basic 認証、道具 6 つ
 src/Aizuchi.Anarlog/     Anarlog の webhook 受信: HMAC 検証、再送の重複排除、要約の描画、DM からの鍵登録
 src/Aizuchi/             ホスト。環境変数でコネクタ・プロバイダ・道具を組み、/healthz /readyz /webhooks/* を出す
-tests/                   純粋関数・JSON 形状・Bot の流れ(偽コネクタ / 偽プロバイダ)。TUnit(Microsoft.Testing.Platform)
+tests/                   純粋関数・JSON 形状・Bot の流れ(偽コネクタ / 偽プロバイダ)。MSTest(Microsoft.Testing.Platform)
 connectors/slack/        Slack アプリのマニフェストと手順
 charts/aizuchi/          Deployment + PVC + 任意の ExternalSecret / Service / IngressRoute
 compose.yml              ローカル開発(genkan 経由で https://aizuchi.localhost)。認証情報は compose.override.yml

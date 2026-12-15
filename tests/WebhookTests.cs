@@ -4,8 +4,11 @@ using Aizuchi.Core;
 using Aizuchi.Slack;
 using Microsoft.Extensions.Logging.Abstractions;
 
+[TestClass]
 public class WebhookTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     private sealed class FakeSource(string name, WebhookOutcome outcome) : IWebhookSource
     {
         public string Name => name;
@@ -31,37 +34,37 @@ public class WebhookTests
     private static WebhookRequest Req(string body = "{}") =>
         new(_ => null, Encoding.UTF8.GetBytes(body));
 
-    private static Task<WebhookEndpoint.Reply> Handle(WebhookEndpoint ep, string name, WebhookRequest? req = null) =>
-        ep.HandleAsync(name, req ?? Req(), TestContext.Current!.Execution.CancellationToken);
+    private Task<WebhookEndpoint.Reply> Handle(WebhookEndpoint ep, string name, WebhookRequest? req = null) =>
+        ep.HandleAsync(name, req ?? Req(), TestContext.CancellationToken);
 
-    [Test]
+    [TestMethod]
     public async Task 知らない送り元は404_大きすぎる本文は413()
     {
         var ep = new WebhookEndpoint([new FakeSource("a", new WebhookOutcome.Ignore("x"))], new FakePoster(), NullLogger.Instance);
-        await Assert.That((await Handle(ep, "b")).Status).IsEqualTo(404);
-        await Assert.That((await Handle(ep, "A")).Status).IsEqualTo(200); // 名前の大小は見ない
+        Assert.AreEqual(404, (await Handle(ep, "b")).Status);
+        Assert.AreEqual(200, (await Handle(ep, "A")).Status); // 名前の大小は見ない
         var huge = new WebhookRequest(_ => null, new byte[WebhookEndpoint.MaxBodyBytes + 1]);
-        await Assert.That((await Handle(ep, "a", huge)).Status).IsEqualTo(413);
+        Assert.AreEqual(413, (await Handle(ep, "a", huge)).Status);
     }
 
-    [Test]
+    [TestMethod]
     public async Task 投稿は200_拒否はその状態コード_投稿失敗は503で再送に任せる()
     {
         var poster = new FakePoster();
         var ok = new WebhookEndpoint([new FakeSource("a", new WebhookOutcome.Post("C1", "hi"))], poster, NullLogger.Instance);
-        await Assert.That((await Handle(ok, "a")).Status).IsEqualTo(200);
-        await Assert.That(poster.Posts).Count().IsEqualTo(1);
-        await Assert.That(poster.Posts[0]).IsEqualTo(("C1", "hi"));
+        Assert.AreEqual(200, (await Handle(ok, "a")).Status);
+        Assert.HasCount(1, poster.Posts);
+        Assert.AreEqual(("C1", "hi"), poster.Posts[0]);
 
         var rejected = new WebhookEndpoint([new FakeSource("a", new WebhookOutcome.Reject(401, "bad"))], poster, NullLogger.Instance);
         var r = await Handle(rejected, "a");
-        await Assert.That(r.Status).IsEqualTo(401);
-        await Assert.That(r.Text).IsEqualTo("bad");
-        await Assert.That(poster.Posts).Count().IsEqualTo(1); // 拒否では投稿しない
+        Assert.AreEqual(401, r.Status);
+        Assert.AreEqual("bad", r.Text);
+        Assert.HasCount(1, poster.Posts); // 拒否では投稿しない
 
         var broken = new WebhookEndpoint([new FakeSource("a", new WebhookOutcome.Post("C1", "hi"))],
             new FakePoster(new SlackApiException("chat.postMessage", "channel_not_found")), NullLogger.Instance);
-        await Assert.That((await Handle(broken, "a")).Status).IsEqualTo(503);
+        Assert.AreEqual(503, (await Handle(broken, "a")).Status);
     }
 
     // ---- Slack 側の投稿口 ----
@@ -79,7 +82,7 @@ public class WebhookTests
         }
     }
 
-    [Test]
+    [TestMethod]
     public async Task Slackへの投稿は長ければ続きを最初の投稿のスレッドに入れる()
     {
         var fake = new FakeSlack();
@@ -89,16 +92,16 @@ public class WebhookTests
 
         // 3,800 バイトを超えるので 2 通に分かれる
         var markdown = "**題名**\n\n" + new string('x', 3000) + "\n" + new string('y', 3000);
-        await connector.PostAsync("C1", markdown, TestContext.Current!.Execution.CancellationToken);
+        await connector.PostAsync("C1", markdown, TestContext.CancellationToken);
 
-        await Assert.That(fake.Bodies).Count().IsEqualTo(2);
+        Assert.HasCount(2, fake.Bodies);
         // 非 ASCII は \uXXXX でエスケープされて出るので、文字列比較ではなく JSON として読む
         var first = System.Text.Json.JsonDocument.Parse(fake.Bodies[0]).RootElement;
         var second = System.Text.Json.JsonDocument.Parse(fake.Bodies[1]).RootElement;
-        await Assert.That(first.GetProperty("channel").GetString()).IsEqualTo("C1");
-        await Assert.That(first.GetProperty("text").GetString()!).StartsWith("*題名*");       // Markdown → mrkdwn
-        await Assert.That(first.TryGetProperty("thread_ts", out _)).IsFalse();                  // 最初はトップレベル
-        await Assert.That(second.GetProperty("thread_ts").GetString()).IsEqualTo("1700000000.000100");
+        Assert.AreEqual("C1", first.GetProperty("channel").GetString());
+        Assert.StartsWith("*題名*", first.GetProperty("text").GetString()!);       // Markdown → mrkdwn
+        Assert.IsFalse(first.TryGetProperty("thread_ts", out _));                  // 最初はトップレベル
+        Assert.AreEqual("1700000000.000100", second.GetProperty("thread_ts").GetString());
     }
 
     private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger
@@ -110,13 +113,13 @@ public class WebhookTests
             Exception? ex, Func<TState, Exception?, string> format) => Lines.Add(format(state, ex));
     }
 
-    [Test]
+    [TestMethod]
     public async Task ログには設定の名前を書き_理由の改行は置き換える()
     {
         var log = new ListLogger();
         var ep = new WebhookEndpoint([new FakeSource("anarlog", new WebhookOutcome.Ignore("処理済み x\nINFO 偽の行"))], new FakePoster(), log);
-        await Assert.That((await Handle(ep, "AnArLog")).Status).IsEqualTo(200);
-        await Assert.That(log.Lines).Count().IsEqualTo(1);
-        await Assert.That(log.Lines[0]).IsEqualTo("webhook 受信 source=anarlog 投稿なし: 処理済み x?INFO 偽の行");
+        Assert.AreEqual(200, (await Handle(ep, "AnArLog")).Status);
+        Assert.HasCount(1, log.Lines);
+        Assert.AreEqual("webhook 受信 source=anarlog 投稿なし: 処理済み x?INFO 偽の行", log.Lines[0]);
     }
 }

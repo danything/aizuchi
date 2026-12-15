@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.101
-      # TUnit はテストプロジェクト自体が実行ファイル
+      # MSTest.Sdk のテストプロジェクトは実行ファイル (Microsoft.Testing.Platform)
       - run: dotnet run --project tests/Aizuchi.Tests.csproj
       - name: Helm lint
         run: helm lint charts/aizuchi --set externalSecret.enabled=true --set externalSecret.path=/x/y

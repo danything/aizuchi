@@ -2,52 +2,53 @@ using System.Text.Json;
 using Aizuchi.Claude;
 using System.Threading.Tasks;
 
+[TestClass]
 public class ClaudeTests
 {
-    [Test]
-    public async Task SSEは空行でイベントが閉じ_コメントとevent行は無視()
+    [TestMethod]
+    public void SSEは空行でイベントが閉じ_コメントとevent行は無視()
     {
         var p = new SseParser();
-        await Assert.That(p.Feed("event: content_block_delta")).IsNull();
-        await Assert.That(p.Feed(": keep-alive")).IsNull();
-        await Assert.That(p.Feed("""data: {"a":1}""")).IsNull();
-        await Assert.That(p.Feed("")).IsEqualTo("""{"a":1}""");
-        await Assert.That(p.Feed("")).IsNull(); // 連続空行は何も返さない
+        Assert.IsNull(p.Feed("event: content_block_delta"));
+        Assert.IsNull(p.Feed(": keep-alive"));
+        Assert.IsNull(p.Feed("""data: {"a":1}"""));
+        Assert.AreEqual("""{"a":1}""", p.Feed(""));
+        Assert.IsNull(p.Feed("")); // 連続空行は何も返さない
     }
 
-    [Test]
-    public async Task 複数dataは改行で結合される()
+    [TestMethod]
+    public void 複数dataは改行で結合される()
     {
         var p = new SseParser();
         p.Feed("data: 1");
         p.Feed("data:2");
-        await Assert.That(p.Feed("")).IsEqualTo("1\n2");
+        Assert.AreEqual("1\n2", p.Feed(""));
     }
 
-    [Test]
-    public async Task ストリームイベントを読める()
+    [TestMethod]
+    public void ストリームイベントを読める()
     {
         var delta = JsonSerializer.Deserialize(
             """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"こん"}}""",
             ClaudeJson.Default.StreamEvent)!;
-        await Assert.That(delta.Delta!.Type).IsEqualTo("text_delta");
-        await Assert.That(delta.Delta.Text).IsEqualTo("こん");
+        Assert.AreEqual("text_delta", delta.Delta!.Type);
+        Assert.AreEqual("こん", delta.Delta.Text);
 
         var stop = JsonSerializer.Deserialize(
             """{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":42}}""",
             ClaudeJson.Default.StreamEvent)!;
-        await Assert.That(stop.Delta!.StopReason).IsEqualTo("end_turn");
-        await Assert.That(stop.Usage!.OutputTokens).IsEqualTo(42);
+        Assert.AreEqual("end_turn", stop.Delta!.StopReason);
+        Assert.AreEqual(42, stop.Usage!.OutputTokens);
 
         var start = JsonSerializer.Deserialize(
             """{"type":"message_start","message":{"id":"m1","model":"claude-opus-5","usage":{"input_tokens":10,"cache_read_input_tokens":0}}}""",
             ClaudeJson.Default.StreamEvent)!;
-        await Assert.That(start.Message!.Model).IsEqualTo("claude-opus-5");
-        await Assert.That(start.Message.Usage!.InputTokens).IsEqualTo(10);
+        Assert.AreEqual("claude-opus-5", start.Message!.Model);
+        Assert.AreEqual(10, start.Message.Usage!.InputTokens);
     }
 
-    [Test]
-    public async Task リクエスト本文は必要な項目だけsnake_caseで出る()
+    [TestMethod]
+    public void リクエスト本文は必要な項目だけsnake_caseで出る()
     {
         var req = new MessagesRequest
         {
@@ -58,19 +59,19 @@ public class ClaudeTests
             Fallbacks = "default",
         };
         var json = JsonSerializer.Serialize(req, ClaudeJson.Default.MessagesRequest);
-        await Assert.That(json).IsEqualTo(
-            """{"model":"claude-opus-5","max_tokens":16000,"stream":true,"system":"sys","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"tools":[{"name":"t","description":"d","input_schema":{"type":"object"}}],"output_config":{"effort":"high"},"fallbacks":"default"}""");
+        Assert.AreEqual(
+            """{"model":"claude-opus-5","max_tokens":16000,"stream":true,"system":"sys","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"tools":[{"name":"t","description":"d","input_schema":{"type":"object"}}],"output_config":{"effort":"high"},"fallbacks":"default"}""", json);
 
         var minimal = JsonSerializer.Serialize(
             new MessagesRequest { Model = "m", MaxTokens = 1, Messages = [] }, ClaudeJson.Default.MessagesRequest);
-        await Assert.That(minimal).DoesNotContain("output_config");
-        await Assert.That(minimal).DoesNotContain("fallbacks");
-        await Assert.That(minimal).DoesNotContain("tools");
-        await Assert.That(minimal).DoesNotContain("thinking");
+        Assert.DoesNotContain("output_config", minimal);
+        Assert.DoesNotContain("fallbacks", minimal);
+        Assert.DoesNotContain("tools", minimal);
+        Assert.DoesNotContain("thinking", minimal);
     }
 
-    [Test]
-    public async Task ツール呼び出しのブロックを組み立てて次の要求に返せる形にする()
+    [TestMethod]
+    public void ツール呼び出しのブロックを組み立てて次の要求に返せる形にする()
     {
         var b = new BlockBuilder();
         b.Start(0, new StreamContentBlock { Type = "thinking", Thinking = "" });
@@ -83,29 +84,29 @@ public class ClaudeTests
         b.Delta(2, new StreamDelta { Type = "input_json_delta", PartialJson = """red","text":"x"}""" });
         var blocks = b.Finish();
 
-        await Assert.That(blocks.Count).IsEqualTo(3);
-        await Assert.That(blocks[0].Type).IsEqualTo("thinking");
-        await Assert.That(blocks[1].Type).IsEqualTo("text");
-        await Assert.That(blocks[1].Raw.GetProperty("text").GetString()).IsEqualTo("覚えます");
-        await Assert.That(blocks[2].Name).IsEqualTo("memory_append");
-        await Assert.That(blocks[2].Input!.Value.GetProperty("scope").GetString()).IsEqualTo("shared");
+        Assert.AreEqual(3, blocks.Count);
+        Assert.AreEqual("thinking", blocks[0].Type);
+        Assert.AreEqual("text", blocks[1].Type);
+        Assert.AreEqual("覚えます", blocks[1].Raw.GetProperty("text").GetString());
+        Assert.AreEqual("memory_append", blocks[2].Name);
+        Assert.AreEqual("shared", blocks[2].Input!.Value.GetProperty("scope").GetString());
 
         // 返すときの形: thinking は署名付き、tool_use は input がオブジェクト
         var json = JsonSerializer.Serialize(
             new MessageParam { Role = "assistant", Content = [.. blocks.Select(x => x.Raw)] },
             ClaudeJson.Default.MessagesRequest.Options.GetTypeInfo(typeof(MessageParam)));
-        await Assert.That(json).Contains("""{"type":"thinking","thinking":"","signature":"sig=="}""");
-        await Assert.That(json).Contains("""{"type":"tool_use","id":"toolu_1","name":"memory_append","input":{"scope":"shared","text":"x"}}""");
-        await Assert.That(json).DoesNotContain("is_error");
+        Assert.Contains("""{"type":"thinking","thinking":"","signature":"sig=="}""", json);
+        Assert.Contains("""{"type":"tool_use","id":"toolu_1","name":"memory_append","input":{"scope":"shared","text":"x"}}""", json);
+        Assert.DoesNotContain("is_error", json);
 
         var result = JsonSerializer.Serialize(
             new ContentBlockParam { Type = "tool_result", ToolUseId = "toolu_1", Content = "ok", IsError = true },
             ClaudeJson.Default.ContentBlockParam);
-        await Assert.That(result).IsEqualTo("""{"type":"tool_result","tool_use_id":"toolu_1","content":"ok","is_error":true}""");
+        Assert.AreEqual("""{"type":"tool_result","tool_use_id":"toolu_1","content":"ok","is_error":true}""", result);
     }
 
-    [Test]
-    public async Task サーバーツールのブロックは解釈せずそのまま返す()
+    [TestMethod]
+    public void サーバーツールのブロックは解釈せずそのまま返す()
     {
         // web_search は Anthropic 側で実行される。server_tool_use と結果を落とすと会話が壊れるので素通しする
         var resultBlock = """{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com","title":"例"}]}""";
@@ -115,29 +116,29 @@ public class ClaudeTests
         b.Start(1, new StreamContentBlock { Type = "web_search_tool_result" }, JsonDocument.Parse(resultBlock).RootElement);
         var blocks = b.Finish();
 
-        await Assert.That(blocks.Count).IsEqualTo(2);
+        Assert.AreEqual(2, blocks.Count);
         // server_tool_use は自前の道具ではないので実行対象にならない
-        await Assert.That(blocks.Count(x => x.Type == "tool_use")).IsEqualTo(0);
+        Assert.AreEqual(0, blocks.Count(x => x.Type == "tool_use"));
 
         var json = JsonSerializer.Serialize(
             new MessageParam { Role = "assistant", Content = [.. blocks.Select(x => x.Raw)] },
             ClaudeJson.Default.MessagesRequest.Options.GetTypeInfo(typeof(MessageParam)));
-        await Assert.That(json).Contains("""{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"slack chat.update"}}""");
-        await Assert.That(json).Contains("web_search_tool_result");
-        await Assert.That(json).Contains("https://example.com");
+        Assert.Contains("""{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"slack chat.update"}}""", json);
+        Assert.Contains("web_search_tool_result", json);
+        Assert.Contains("https://example.com", json);
     }
 
-    [Test]
-    public async Task 素通しできないブロックは落とす()
+    [TestMethod]
+    public void 素通しできないブロックは落とす()
     {
         // 生 JSON を取れなかった未知のブロックは、組み立て直せないので返さない(壊れた形で送らない)
         var b = new BlockBuilder();
         b.Start(0, new StreamContentBlock { Type = "何かの新しいブロック" });
-        await Assert.That(b.Finish().Count).IsEqualTo(0);
+        Assert.AreEqual(0, b.Finish().Count);
     }
 
-    [Test]
-    public async Task web_searchはtypeとnameとmax_usesだけで宣言する()
+    [TestMethod]
+    public void web_searchはtypeとnameとmax_usesだけで宣言する()
     {
         var req = new MessagesRequest
         {
@@ -145,25 +146,25 @@ public class ClaudeTests
             Tools = [new ToolParam { Type = "web_search_20260209", Name = "web_search", MaxUses = 8 }],
         };
         var json = JsonSerializer.Serialize(req, ClaudeJson.Default.MessagesRequest);
-        await Assert.That(json).Contains("""{"name":"web_search","type":"web_search_20260209","max_uses":8}""");
-        await Assert.That(json).DoesNotContain("input_schema");
-        await Assert.That(json).DoesNotContain("description");
+        Assert.Contains("""{"name":"web_search","type":"web_search_20260209","max_uses":8}""", json);
+        Assert.DoesNotContain("input_schema", json);
+        Assert.DoesNotContain("description", json);
     }
 
-    [Test]
+    [TestMethod]
     public async Task tool_useのストリームイベントを読める()
     {
         var start = JsonSerializer.Deserialize(
             """{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"memory_append","input":{}}}""",
             ClaudeJson.Default.StreamEvent)!;
-        await Assert.That(start.ContentBlock!.Name).IsEqualTo("memory_append");
+        Assert.AreEqual("memory_append", start.ContentBlock!.Name);
         var delta = JsonSerializer.Deserialize(
             """{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"a\":"}}""",
             ClaudeJson.Default.StreamEvent)!;
-        await Assert.That(delta.Delta!.PartialJson).IsEqualTo("{\"a\":");
+        Assert.AreEqual("{\"a\":", delta.Delta!.PartialJson);
         var stop = JsonSerializer.Deserialize(
             """{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}""",
             ClaudeJson.Default.StreamEvent)!;
-        await Assert.That(stop.Delta!.StopReason).IsEqualTo("tool_use");
+        Assert.AreEqual("tool_use", stop.Delta!.StopReason);
     }
 }

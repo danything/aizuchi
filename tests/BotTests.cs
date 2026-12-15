@@ -1,11 +1,13 @@
-using TUnit.Assertions.Enums;
 using Aizuchi.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Threading.Tasks;
 
 /// <summary>コネクタもプロバイダも偽物にして、返信の流れ本体だけを確かめる</summary>
+[TestClass]
 public class BotTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     private sealed class FakeProvider(string[] chunks, StopKind stop = StopKind.Completed, Exception? fail = null) : ILlmProvider
     {
         public LlmRequest? LastRequest;
@@ -36,62 +38,62 @@ public class BotTests
     private static readonly BotOptions Options = new("sys", 50, TimeSpan.Zero, null, 8000, 0);
     private static readonly IReadOnlyList<ChatMessage> History = [new("user", "hi")];
 
-    [Test]
+    [TestMethod]
     public async Task ストリームを流し込んで確定する()
     {
         var provider = new FakeProvider(["こん", "にちは"]);
         var conv = new FakeConversation(History);
-        await new Bot(provider, Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.Current!.Execution.CancellationToken);
+        await new Bot(provider, Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.CancellationToken);
 
-        await Assert.That(provider.LastRequest!.SystemPrompt).IsEqualTo("sys");
-        await Assert.That(provider.LastRequest.Messages).IsEquivalentTo(History, CollectionOrdering.Matching);
-        await Assert.That(conv.Updates).IsEquivalentTo(["こん", "こんにちは"], CollectionOrdering.Matching); // 間隔 0 なので毎回更新
-        await Assert.That(conv.Final).IsEqualTo("こんにちは");
-        await Assert.That(conv.Failure).IsNull();
+        Assert.AreEqual("sys", provider.LastRequest!.SystemPrompt);
+        Assert.AreSequenceEqual(History, provider.LastRequest.Messages);
+        Assert.AreSequenceEqual(["こん", "こんにちは"], conv.Updates); // 間隔 0 なので毎回更新
+        Assert.AreEqual("こんにちは", conv.Final);
+        Assert.IsNull(conv.Failure);
     }
 
-    [Test]
+    [TestMethod]
     public async Task 履歴が空なら何もしない()
     {
         var conv = new FakeConversation([]);
-        await new Bot(new FakeProvider(["x"]), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(conv.Began).IsFalse();
+        await new Bot(new FakeProvider(["x"]), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.CancellationToken);
+        Assert.IsFalse(conv.Began);
     }
 
-    [Test]
+    [TestMethod]
     public async Task 途中切れと拒絶は文言を添える()
     {
         var truncated = new FakeConversation(History);
-        await new Bot(new FakeProvider(["長い"], StopKind.Truncated), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", truncated), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(truncated.Final).StartsWith("長い\n\n_(出力上限");
+        await new Bot(new FakeProvider(["長い"], StopKind.Truncated), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", truncated), TestContext.CancellationToken);
+        Assert.StartsWith("長い\n\n_(出力上限", truncated.Final);
 
         var refused = new FakeConversation(History);
-        await new Bot(new FakeProvider(["途中"], StopKind.Refused), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", refused), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(refused.Final).IsEqualTo("この依頼には応答できませんでした。");
+        await new Bot(new FakeProvider(["途中"], StopKind.Refused), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", refused), TestContext.CancellationToken);
+        Assert.AreEqual("この依頼には応答できませんでした。", refused.Final);
     }
 
-    [Test]
+    [TestMethod]
     public async Task ツール上限は途中までを残して打ち切りを添える()
     {
         var some = new FakeConversation(History);
-        await new Bot(new FakeProvider(["ここまで分かった"], StopKind.ToolLimited), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", some), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(some.Final).StartsWith("ここまで分かった\n\n_(調べもの");
-        await Assert.That(some.Failure).IsNull();
+        await new Bot(new FakeProvider(["ここまで分かった"], StopKind.ToolLimited), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", some), TestContext.CancellationToken);
+        Assert.StartsWith("ここまで分かった\n\n_(調べもの", some.Final);
+        Assert.IsNull(some.Failure);
 
         // 一言も出せずに尽きたときは、依頼を分けるよう促す
         var empty = new FakeConversation(History);
-        await new Bot(new FakeProvider([], StopKind.ToolLimited), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", empty), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(empty.Final).Contains("依頼を分けて");
+        await new Bot(new FakeProvider([], StopKind.ToolLimited), Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", empty), TestContext.CancellationToken);
+        Assert.Contains("依頼を分けて", empty.Final!);
     }
 
-    [Test]
+    [TestMethod]
     public async Task 履歴に貼られた鍵はLLMに渡す前に伏せる()
     {
         var provider = new FakeProvider(["ok"]);
         var conv = new FakeConversation([new("user", "anarlog add whsec_0123456789abcdef お願い"), new("user", "hi")]);
-        await new Bot(provider, Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(provider.LastRequest!.Messages[0].Content).DoesNotContain("0123456789abcdef");
-        await Assert.That(provider.LastRequest.Messages[0].Content).Contains("whsec_…(伏せ)");
+        await new Bot(provider, Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.CancellationToken);
+        Assert.DoesNotContain("0123456789abcdef", provider.LastRequest!.Messages[0].Content);
+        Assert.Contains("whsec_…(伏せ)", provider.LastRequest.Messages[0].Content);
     }
 
     private sealed class EchoCommand : IChatCommand
@@ -100,25 +102,25 @@ public class BotTests
             Task.FromResult(m.Text.StartsWith("echo ") ? m.Text[5..] : null);
     }
 
-    [Test]
+    [TestMethod]
     public async Task 手動コマンドはLLMを通らずに返す()
     {
         var provider = new FakeProvider(["LLM が答えた"]);
         var conv = new FakeConversation(History);
         var bot = new Bot(provider, Options, null, [], NullLogger.Instance, [new EchoCommand()]);
-        await bot.HandleAsync(new IncomingMessage("c", "C1", "echo そのまま", conv), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(conv.Final).IsEqualTo("そのまま");
-        await Assert.That(provider.LastRequest).IsNull();     // LLM は呼ばれていない
+        await bot.HandleAsync(new IncomingMessage("c", "C1", "echo そのまま", conv), TestContext.CancellationToken);
+        Assert.AreEqual("そのまま", conv.Final);
+        Assert.IsNull(provider.LastRequest);     // LLM は呼ばれていない
     }
 
-    [Test]
+    [TestMethod]
     public async Task 失敗したら下書きにエラーを書く()
     {
         var conv = new FakeConversation(History);
         var provider = new FakeProvider(["a"], fail: new LlmException("Claude API HTTP 529", "overloaded"));
-        await new Bot(provider, Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.Current!.Execution.CancellationToken);
-        await Assert.That(conv.Final).IsNull();
-        await Assert.That(conv.Failure).IsEqualTo("Claude API HTTP 529");
+        await new Bot(provider, Options, null, [], NullLogger.Instance).HandleAsync(new IncomingMessage("c", "C1", "hi", conv), TestContext.CancellationToken);
+        Assert.IsNull(conv.Final);
+        Assert.AreEqual("Claude API HTTP 529", conv.Failure);
     }
 
     private sealed class FakeClock : TimeProvider
@@ -128,23 +130,23 @@ public class BotTests
         public override long TimestampFrequency => 1000; // 1 tick = 1ms
     }
 
-    [Test]
-    public async Task 間引きは初回即通し以後は間隔ごと()
+    [TestMethod]
+    public void 間引きは初回即通し以後は間隔ごと()
     {
         var clock = new FakeClock();
         var t = new Throttle(TimeSpan.FromMilliseconds(100), clock);
-        await Assert.That(t.Due()).IsTrue();
-        clock.Now = 50; await Assert.That(t.Due()).IsFalse();
-        clock.Now = 100; await Assert.That(t.Due()).IsTrue();
-        clock.Now = 150; await Assert.That(t.Due()).IsFalse();
+        Assert.IsTrue(t.Due());
+        clock.Now = 50; Assert.IsFalse(t.Due());
+        clock.Now = 100; Assert.IsTrue(t.Due());
+        clock.Now = 150; Assert.IsFalse(t.Due());
     }
 
-    [Test]
+    [TestMethod]
     public async Task stop_reasonの対応()
     {
-        await Assert.That(Aizuchi.Claude.ClaudeProvider.ToStopKind("max_tokens")).IsEqualTo(StopKind.Truncated);
-        await Assert.That(Aizuchi.Claude.ClaudeProvider.ToStopKind("refusal")).IsEqualTo(StopKind.Refused);
-        await Assert.That(Aizuchi.Claude.ClaudeProvider.ToStopKind("end_turn")).IsEqualTo(StopKind.Completed);
-        await Assert.That(Aizuchi.Claude.ClaudeProvider.ToStopKind(null)).IsEqualTo(StopKind.Completed);
+        Assert.AreEqual(StopKind.Truncated, Aizuchi.Claude.ClaudeProvider.ToStopKind("max_tokens"));
+        Assert.AreEqual(StopKind.Refused, Aizuchi.Claude.ClaudeProvider.ToStopKind("refusal"));
+        Assert.AreEqual(StopKind.Completed, Aizuchi.Claude.ClaudeProvider.ToStopKind("end_turn"));
+        Assert.AreEqual(StopKind.Completed, Aizuchi.Claude.ClaudeProvider.ToStopKind(null));
     }
 }
